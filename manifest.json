@@ -1,0 +1,12 @@
+
+{
+  "name": "Sığınak 360",
+  "short_name": "Sığınak 360",
+  "description": "Akıllı Sığınak Kontrol Sistemi",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#101b30",
+  "theme_color": "#101b30",
+  "lang": "tr"
+}

@@ -1,0 +1,260 @@
+
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#101b30">
+    <title>Sığınak 360</title>
+    <link rel="manifest" href="./manifest.json">
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: Arial, sans-serif;
+            background: #101b30;
+            color: white;
+            padding: 20px;
+        }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 25px;
+            flex-wrap: wrap;
+            gap: 12px;
+        }
+
+        h1 {
+            color: #36d6c5;
+            font-size: 27px;
+        }
+
+        header p {
+            color: #aab8cc;
+            margin-top: 5px;
+        }
+
+        .status {
+            background: #174b3e;
+            color: #5df0b4;
+            padding: 10px 15px;
+            border-radius: 20px;
+            font-size: 13px;
+        }
+
+        .welcome {
+            background: linear-gradient(120deg, #183e62, #155b68);
+            padding: 22px;
+            border-radius: 16px;
+            margin-bottom: 20px;
+        }
+
+        .welcome h2 {
+            margin-bottom: 10px;
+        }
+
+        .welcome p {
+            color: #d4e8ef;
+            line-height: 1.6;
+        }
+
+        .section-title {
+            margin: 25px 0 15px;
+            font-size: 19px;
+        }
+
+        .sensor-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 14px;
+        }
+
+        .sensor {
+            background: #1c2b43;
+            border: 1px solid #30445e;
+            border-radius: 14px;
+            padding: 18px;
+        }
+
+        .sensor .icon {
+            font-size: 27px;
+            margin-bottom: 12px;
+        }
+
+        .sensor h3 {
+            color: #aab8cc;
+            font-size: 14px;
+            margin-bottom: 10px;
+        }
+
+        .value {
+            font-size: 25px;
+            font-weight: bold;
+            color: #36d6c5;
+        }
+
+        .camera {
+            background: #1c2b43;
+            padding: 18px;
+            border-radius: 14px;
+            text-align: center;
+        }
+
+        .camera-screen {
+            background: #091321;
+            min-height: 170px;
+            border-radius: 10px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            color: #aab8cc;
+            gap: 12px;
+            margin-top: 12px;
+        }
+
+        .camera-screen span {
+            font-size: 45px;
+        }
+
+        .connection {
+            background: #1c2b43;
+            padding: 18px;
+            border-radius: 14px;
+            margin-top: 20px;
+        }
+
+        .connection p {
+            margin-top: 10px;
+            color: #aab8cc;
+        }
+
+        footer {
+            text-align: center;
+            color: #71839c;
+            margin-top: 35px;
+            font-size: 12px;
+        }
+
+        @media (max-width: 400px) {
+            body {
+                padding: 12px;
+            }
+
+            .sensor-grid {
+                gap: 9px;
+            }
+
+            .sensor {
+                padding: 13px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <header>
+        <div>
+            <h1>🛡️ SIĞINAK 360</h1>
+            <p>Akıllı Sığınak Kontrol Sistemi</p>
+        </div>
+
+        <div class="status">● Tasarım hazır</div>
+    </header>
+
+    <section class="welcome">
+        <h2>Sığınak Kontrol Paneli</h2>
+        <p>
+            Sığınağınızın sıcaklığını, nemini, gaz durumunu
+            ve kamera görüntüsünü tek bir yerden takip edin.
+        </p>
+    </section>
+
+    <h2 class="section-title">📊 Sensör Verileri</h2>
+
+    <section class="sensor-grid">
+
+        <div class="sensor">
+            <div class="icon">🌡️</div>
+            <h3>Sıcaklık</h3>
+            <div class="value">-- °C</div>
+        </div>
+
+        <div class="sensor">
+            <div class="icon">💧</div>
+            <h3>Nem</h3>
+            <div class="value">-- %</div>
+        </div>
+
+        <div class="sensor">
+            <div class="icon">☁️</div>
+            <h3>Gaz Sensörü</h3>
+            <div class="value">Veri yok</div>
+        </div>
+
+        <div class="sensor">
+            <div class="icon">📡</div>
+            <h3>Bluetooth</h3>
+            <div class="value">Bağlı değil</div>
+        </div>
+
+    </section>
+
+    <h2 class="section-title">📷 Sığınak Kamerası</h2>
+
+    <section class="camera">
+        <h3>Kamera Görüntüsü</h3>
+
+        <div class="camera-screen">
+            <span>📹</span>
+            <p>Kamera henüz bağlanmadı.</p>
+        </div>
+    </section>
+
+    <h2 class="section-title">🌍 Doğal Afet Bilgilendirme</h2>
+
+    <section class="connection">
+        <h3>Afet Bilgilendirme Sistemi</h3>
+        <p>
+            Deprem, sel ve meteorolojik uyarılar
+            sonraki aşamada eklenecektir.
+        </p>
+    </section>
+
+    <section class="connection">
+        <h3>📶 Deneyap Kart 1A</h3>
+        <p>Bluetooth bağlantısı henüz kurulmadı.</p>
+        <p>Gerçek sensör verileri bekleniyor.</p>
+    </section>
+
+    <footer>
+        SIĞINAK 360 | Deneyap Projesi
+        <br><br>
+        Güvenli bir gelecek için teknoloji!
+    </footer>
+
+    <script>
+        if ("serviceWorker" in navigator) {
+            window.addEventListener("load", function () {
+                navigator.serviceWorker
+                    .register("./sw.js")
+                    .then(function () {
+                        console.log("Sığınak 360 hazır!");
+                    })
+                    .catch(function (error) {
+                        console.log("Servis çalışanısı başlatılamadı:", error);
+                    });
+            });
+        }
+    </script>
+
+</body>
+</html>   
+
