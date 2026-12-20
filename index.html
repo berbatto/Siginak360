@@ -128,16 +128,6 @@
         <div class="status" id="status">● Bağlanıyor…</div>
     </header>
 
-    <!-- İnternetten (GitHub Pages) açıldığında gösterilir -->
-    <section class="notice" id="notice" hidden>
-        <b>Bu sayfa internetten açıldı.</b> Kartlara bağlanmak için:<br>
-        1) Telefonunuzu <b>Siginak360</b> Wi-Fi ağına bağlayın.<br>
-        2) Tarayıcıda <code>http://192.168.4.1</code> adresini açın.<br>
-        3) <b>iPhone:</b> Safari › Paylaş › <i>Ana Ekrana Ekle</i>.
-           <b>Android:</b> Chrome › ⋮ › <i>Ana ekrana ekle</i>.<br>
-        Şu an <b>demo verileri</b> gösteriliyor.
-    </section>
-
     <section class="alarm" id="alarm"></section>
 
     <h2 class="section-title">📊 Sensör Verileri <span class="sub" id="updated"></span></h2>
@@ -178,7 +168,7 @@
 
         <div class="sensor" id="s-link">
             <div class="icon">📶</div>
-            <h3>Bağlı Cihaz</h3>
+            <h3>Wi-Fi Sinyali</h3>
             <div class="value" id="v-clients">--</div>
             <div class="sub" id="d-uptime"></div>
         </div>
@@ -193,7 +183,7 @@
             <div class="placeholder" id="cam-msg"><span>📹</span>Kamera başlatılmadı.</div>
         </div>
         <div class="btn-row">
-            <button id="cam-start">▶ Canlı Yayın</button>
+            <button id="cam-start">▶ Canlı Görüntü</button>
             <button id="cam-photo" class="secondary">📸 Fotoğraf</button>
             <button id="cam-stop" class="secondary">■ Durdur</button>
         </div>
@@ -203,20 +193,18 @@
 
     <section class="card">
         <h3>Deneyap Kart v2 — Sensörler <span class="dot" id="dot-v2">?</span></h3>
-        <p>Sıcaklık, nem, yağmur, mesafe ve gaz sensörleri. Wi-Fi ağını ve bu arayüzü bu kart sağlar.</p>
+        <p>Sıcaklık, nem, yağmur, mesafe ve gaz sensörleri. Verileri Wi-Fi ile internete gönderir.</p>
     </section>
 
     <section class="card">
         <h3>Deneyap Kart 1A — Kamera <span class="dot" id="dot-1a">?</span></h3>
-        <p id="cam-addr-text">Kamera kartı adresi: --</p>
+        <p>Kamera görüntüsünü Wi-Fi ile internete gönderir.</p>
     </section>
 
     <details class="card">
         <summary>⚙️ Ayarlar</summary>
-        <label for="cfg-sensor">Sensör kartı (v2) adresi — boş bırakılırsa bu sayfanın adresi kullanılır</label>
-        <input id="cfg-sensor" placeholder="http://192.168.4.1" inputmode="url" autocapitalize="off">
-        <label for="cfg-cam">Kamera kartı (1A) adresi — boş bırakılırsa v2 kartın bildirdiği adres kullanılır</label>
-        <input id="cfg-cam" placeholder="http://192.168.4.2" inputmode="url" autocapitalize="off">
+        <label for="cfg-id">Cihaz kodu (kartların kodundaki CIHAZ_KODU ile aynı olmalı)</label>
+        <input id="cfg-id" placeholder="xkm3papn" autocapitalize="off" autocorrect="off" spellcheck="false">
         <div class="btn-row">
             <button id="cfg-save">Kaydet</button>
             <button id="cfg-sound" class="secondary">🔔 Alarm sesini aç</button>
@@ -234,69 +222,35 @@
         Güvenli bir gelecek için teknoloji!
     </footer>
 
+    <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
     <script>
     (function () {
         "use strict";
 
-        var POLL_MS = 2000;           // sensör okuma aralığı
-        var DEFAULT_CAM = "http://192.168.4.2";
+        // ===== Bağlantı ayarları (kart kodlarındaki ayarlarla aynı olmalı) =====
+        var BROKER_WSS   = "wss://broker.hivemq.com:8884/mqtt";
+        var DEFAULT_ID   = "xkm3papn";   // CIHAZ_KODU — kartlardaki ile aynı
+        var STALE_MS     = 10000;        // bu süre veri gelmezse "bağlantı yok"
+        // =====================================================================
+
         var $ = function (id) { return document.getElementById(id); };
+        var deviceId = localStorage.getItem("deviceId") || DEFAULT_ID;
+        $("cfg-id").value = deviceId;
+        function topic(t) { return "siginak360/" + deviceId + "/" + t; }
 
-        // Sayfa internetten (https / GitHub Pages) açıldıysa kartlara doğrudan erişilemez:
-        // tarayıcılar https sayfadan http yerel adrese istek atmayı engeller. Bu durumda demo modu.
-        var fromInternet = location.protocol === "https:" || location.protocol === "file:";
-        var demo = fromInternet;
+        // Sayfa kartın kendisinden (http://192.168.4.1 ya da yerel IP) açıldıysa doğrudan karttan oku
+        var localMode = location.protocol === "http:" && /^(192\.168\.|10\.|172\.|[a-z0-9-]+\.local$)/i.test(location.hostname);
 
-        var cfg = {
-            sensor: localStorage.getItem("cfgSensor") || "",
-            cam: localStorage.getItem("cfgCam") || ""
-        };
-        $("cfg-sensor").value = cfg.sensor;
-        $("cfg-cam").value = cfg.cam;
+        var lastSensor = 0, lastCam = 0, camOn = false;
+        var soundOn = false, audioCtx = null, lastBeep = 0;
 
-        var camFromBoard = "";
-        var failCount = 0;
-        var soundOn = false;
-        var audioCtx = null;
+        function setStatus(text, cls) { var el = $("status"); el.textContent = "● " + text; el.className = "status " + (cls || ""); }
+        function setDot(id, text, cls) { var el = $(id); el.textContent = text; el.className = "dot " + (cls || ""); }
+        function fmtUptime(s) { var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return "Çalışma: " + (h ? h + " sa " : "") + m + " dk"; }
 
-        function clean(u) { return (u || "").trim().replace(/\/+$/, ""); }
-        function sensorBase() { return clean(cfg.sensor); }           // "" => aynı adres
-        function camBase() { return clean(cfg.cam) || camFromBoard || DEFAULT_CAM; }
-
-        function setStatus(text, cls) {
-            var el = $("status");
-            el.textContent = "● " + text;
-            el.className = "status " + (cls || "");
-        }
-        function setDot(id, text, cls) {
-            var el = $(id);
-            el.textContent = text;
-            el.className = "dot " + (cls || "");
-        }
-        function fmtUptime(s) {
-            var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
-            return "Çalışma: " + (h ? h + " sa " : "") + m + " dk";
-        }
-
-        // ---------- Sensörler (Deneyap Kart v2) ----------
-
-        function demoData() {
-            var t = Date.now() / 1000;
-            return {
-                temperature: 22 + Math.sin(t / 30) * 2,
-                humidity: 50 + Math.sin(t / 45) * 8,
-                gas: { raw: 900, percent: 22 + Math.round(Math.sin(t / 20) * 5), alarm: false },
-                rain: { raw: 3800, percent: 7, wet: false },
-                distance: 120 + Math.sin(t / 10) * 30,
-                clients: 1, uptime: Math.round(t % 86400),
-                camera: DEFAULT_CAM
-            };
-        }
-
-        function render(d) {
+        // ---------- Sensör verisini ekrana yaz ----------
+        function render(d, isDemo) {
             var alarms = [];
-
-            // Sıcaklık / nem (DHT okunamazsa null gelir)
             var tOk = typeof d.temperature === "number";
             $("v-temp").textContent = tOk ? d.temperature.toFixed(1) + " °C" : "Hata";
             var tWarn = tOk && (d.temperature > 35 || d.temperature < 5);
@@ -307,23 +261,18 @@
             $("v-hum").textContent = hOk ? Math.round(d.humidity) + " %" : "Hata";
             $("s-hum").classList.toggle("warn", hOk && d.humidity > 85);
 
-            // Gaz
             if (d.gas) {
                 $("v-gas").textContent = d.gas.alarm ? "TEHLİKE" : "Normal";
                 $("d-gas").textContent = "Seviye: %" + d.gas.percent + " (ham " + d.gas.raw + ")";
                 $("s-gas").classList.toggle("warn", !!d.gas.alarm);
                 if (d.gas.alarm) alarms.push("☁️ Gaz / duman algılandı! Ortamı havalandırın.");
             }
-
-            // Yağmur
             if (d.rain) {
                 $("v-rain").textContent = d.rain.wet ? "Yağıyor" : "Kuru";
                 $("d-rain").textContent = "Islaklık: %" + d.rain.percent;
                 $("s-rain").classList.toggle("warn", !!d.rain.wet);
                 if (d.rain.wet) alarms.push("🌧️ Yağmur algılandı — su baskınına karşı dikkat.");
             }
-
-            // Mesafe (HC-SR04, ölçüm yoksa null)
             var dOk = typeof d.distance === "number";
             $("v-dist").textContent = dOk ? Math.round(d.distance) + " cm" : "Ölçülemedi";
             var near = dOk && d.distance < 30;
@@ -331,13 +280,8 @@
             $("s-dist").classList.toggle("warn", near);
             if (near) alarms.push("📏 Girişte hareket/yakınlık: " + Math.round(d.distance) + " cm");
 
-            $("v-clients").textContent = d.clients != null ? d.clients : "--";
+            $("v-clients").textContent = typeof d.rssi === "number" ? d.rssi + " dBm" : (d.clients != null ? d.clients : "--");
             $("d-uptime").textContent = d.uptime != null ? fmtUptime(d.uptime) : "";
-
-            if (d.camera) {
-                camFromBoard = clean(d.camera);
-                $("cam-addr-text").textContent = "Kamera kartı adresi: " + camBase();
-            }
 
             var a = $("alarm");
             a.innerHTML = alarms.map(function (x) { return "⚠️ " + x; }).join("<br>");
@@ -345,113 +289,122 @@
             if (alarms.length) beep();
 
             $("updated").textContent = "· " + new Date().toLocaleTimeString("tr-TR");
+            if (isDemo) return;
+            lastSensor = Date.now();
+            setStatus("Canlı", "ok");
+            setDot("dot-v2", "Bağlı", "ok");
         }
 
-        function poll() {
-            if (demo) {
-                render(demoData());
-                setStatus("Demo modu", "demo");
-                setDot("dot-v2", "Demo", "");
-                return;
-            }
-            var ctrl = window.AbortController ? new AbortController() : null;
-            var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 3000);
-            fetch(sensorBase() + "/api/sensors", { cache: "no-store", signal: ctrl ? ctrl.signal : undefined })
-                .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
-                .then(function (d) {
-                    failCount = 0;
-                    render(d);
-                    setStatus("Bağlı", "ok");
-                    setDot("dot-v2", "Bağlı", "ok");
-                })
-                .catch(function () {
-                    failCount++;
-                    if (failCount >= 2) {
-                        setStatus("Kart v2'ye ulaşılamıyor", "bad");
-                        setDot("dot-v2", "Bağlı değil", "bad");
-                    }
-                })
-                .then(function () { clearTimeout(timer); });
+        // ---------- Demo: kartlardan veri gelmiyorken örnek değerler ----------
+        function demoData() {
+            var t = Date.now() / 1000;
+            return {
+                temperature: 22 + Math.sin(t / 30) * 2,
+                humidity: 50 + Math.sin(t / 45) * 8,
+                gas: { raw: 900, percent: 22 + Math.round(Math.sin(t / 20) * 5), alarm: false },
+                rain: { raw: 3800, percent: 7, wet: false },
+                distance: 120 + Math.sin(t / 10) * 30,
+                rssi: -55, uptime: Math.round(t % 86400)
+            };
         }
+        function liveActive() { return lastSensor && Date.now() - lastSensor < STALE_MS; }
+        setInterval(function () {
+            if (liveActive()) return;
+            render(demoData(), true);
+            setStatus("Demo modu — kartlar bekleniyor", "demo");
+            setDot("dot-v2", lastSensor ? "Bağlantı koptu" : "Bekleniyor", lastSensor ? "bad" : "");
+        }, 2000);
 
-        // ---------- Kamera (Deneyap Kart 1A) ----------
-        // Önce MJPEG canlı yayın (:81/stream) denenir; açılmazsa /capture ile fotoğraf yenileme moduna geçilir.
-
-        var img = $("cam-img"), screen = $("cam-screen");
-        var camMode = "off", snapTimer = null;
-
+        // ---------- Kamera ----------
+        var img = $("cam-img"), screen = $("cam-screen"), lastUrl = null;
         function camMsg(t) { $("cam-msg").innerHTML = "<span>📹</span>" + t; }
+        function showFrame(blob) {
+            var url = URL.createObjectURL(blob);
+            img.onload = function () { if (lastUrl) URL.revokeObjectURL(lastUrl); lastUrl = url; };
+            img.src = url;
+            screen.classList.add("live");
+            lastCam = Date.now();
+            setDot("cam-dot", "Canlı", "ok");
+            setDot("dot-1a", "Bağlı", "ok");
+        }
 
-        function camBaseNoPort() { return camBase().replace(/:\d+$/, ""); }
+        // ---------- MQTT (internet üzerinden) ----------
+        var client = null;
+        function connectMqtt() {
+            if (client) { client.end(true); client = null; }
+            if (!window.mqtt) return;   // internet yoksa demo modunda kalır
+            client = mqtt.connect(BROKER_WSS, { clientId: "app_" + Math.random().toString(16).slice(2, 10), reconnectPeriod: 3000, connectTimeout: 8000 });
+            client.on("connect", function () {
+                client.subscribe([topic("sensors"), topic("camera")]);
+                if (camOn) client.publish(topic("camera/cmd"), "on");
+            });
+            client.on("message", function (t, payload) {
+                if (t === topic("sensors")) {
+                    try { render(JSON.parse(payload.toString())); } catch (e) { }
+                } else if (t === topic("camera") && camOn) {
+                    showFrame(new Blob([payload], { type: "image/jpeg" }));
+                }
+            });
+            client.on("offline", function () { if (!liveActive()) setStatus("Demo modu — internet yok", "demo"); });
+        }
 
-        function stopCam() {
-            camMode = "off";
-            clearTimeout(snapTimer);
-            img.onload = img.onerror = null;
-            img.removeAttribute("src");   // yayını kapatır, kartı serbest bırakır
+        // ---------- Yerel mod (sayfa karttan açıldıysa) ----------
+        var camLocalBase = "http://192.168.4.2", localCamTimer = null;
+        function pollLocal() {
+            fetch("/api/sensors", { cache: "no-store" })
+                .then(function (r) { return r.json(); })
+                .then(function (d) { if (d.camera) camLocalBase = d.camera.replace(/\/+$/, ""); render(d); })
+                .catch(function () { });
+        }
+        function nextLocalFrame() {
+            if (!camOn) return;
+            fetch(camLocalBase + "/capture?t=" + Date.now(), { cache: "no-store" })
+                .then(function (r) { if (!r.ok) throw 0; return r.blob(); })
+                .then(function (b) { showFrame(b); })
+                .catch(function () { })
+                .then(function () { if (camOn) localCamTimer = setTimeout(nextLocalFrame, 300); });
+        }
+
+        // ---------- Kamera düğmeleri ----------
+        function camStart() {
+            camOn = true;
+            lastCam = Date.now();   // bekleme süresi buradan başlar
+            camMsg("Kamera açılıyor…");
+            setDot("cam-dot", "Bekleniyor", "");
+            if (localMode) nextLocalFrame();
+            else if (client) client.publish(topic("camera/cmd"), "on");
+        }
+        function camStop() {
+            camOn = false;
+            clearTimeout(localCamTimer);
+            if (!localMode && client) client.publish(topic("camera/cmd"), "off");
             screen.classList.remove("live");
             camMsg("Kamera durduruldu.");
             setDot("cam-dot", "Kapalı", "");
         }
+        $("cam-start").onclick = camStart;
+        $("cam-stop").onclick = camStop;
+        $("cam-photo").onclick = function () {
+            camStart();
+            var t0 = Date.now();
+            var iv = setInterval(function () {
+                if (lastCam > t0 || Date.now() - t0 > 10000) { clearInterval(iv); camOn = false; clearTimeout(localCamTimer); if (!localMode && client) client.publish(topic("camera/cmd"), "off"); setDot("cam-dot", lastCam > t0 ? "Fotoğraf" : "Yanıt yok", lastCam > t0 ? "ok" : "bad"); }
+            }, 200);
+        };
+        // Kamera açıkken kartın yayını sürdürmesi için her 10 sn'de bir "on" gönder
+        setInterval(function () { if (camOn && !localMode && client && client.connected) client.publish(topic("camera/cmd"), "on"); }, 10000);
+        document.addEventListener("visibilitychange", function () { if (document.hidden && camOn) camStop(); });
 
-        function startStream() {
-            stopCam();
-            if (demo) { camMsg("Demo modunda kamera yok. Siginak360 ağına bağlanın."); return; }
-            camMode = "stream";
-            camMsg("Canlı yayın açılıyor…");
-            var gotFrame = false;
-            img.onload = function () {
-                if (!gotFrame) { gotFrame = true; screen.classList.add("live"); setDot("cam-dot", "Canlı", "ok"); setDot("dot-1a", "Bağlı", "ok"); }
-            };
-            img.onerror = function () { if (camMode === "stream") startSnapshots(); };
-            img.src = camBaseNoPort() + ":81/stream?t=" + Date.now();
-            // Bazı tarayıcılar MJPEG'de onload tetiklemez; 6 sn içinde görüntü yoksa fotoğraf moduna geç
-            setTimeout(function () {
-                if (camMode !== "stream" || gotFrame) return;
-                if (img.naturalWidth > 0) img.onload(); else startSnapshots();
-            }, 6000);
-        }
-
-        function startSnapshots() {
-            camMode = "snap";
-            img.onerror = function () {
-                screen.classList.remove("live");
-                camMsg("Kameraya ulaşılamıyor (" + camBase() + ").<br>Kart 1A açık ve Siginak360 ağına bağlı mı?");
-                setDot("cam-dot", "Hata", "bad");
+        // ---------- Bağlantı kontrolü ----------
+        setInterval(function () {
+            if (camOn && Date.now() - lastCam > STALE_MS) {
+                setDot("cam-dot", "Yanıt yok", "bad");
                 setDot("dot-1a", "Bağlı değil", "bad");
-                if (camMode === "snap") snapTimer = setTimeout(nextSnap, 3000);
-            };
-            img.onload = function () {
-                screen.classList.add("live");
-                setDot("cam-dot", "Fotoğraf modu", "ok");
-                setDot("dot-1a", "Bağlı", "ok");
-                if (camMode === "snap") snapTimer = setTimeout(nextSnap, 400);
-            };
-            nextSnap();
-        }
-        function nextSnap() { img.src = camBaseNoPort() + "/capture?t=" + Date.now(); }
-
-        function photo() {
-            stopCam();
-            if (demo) { camMsg("Demo modunda kamera yok."); return; }
-            camMode = "photo";
-            img.onload = function () { screen.classList.add("live"); setDot("cam-dot", "Fotoğraf", "ok"); setDot("dot-1a", "Bağlı", "ok"); };
-            img.onerror = function () { camMsg("Fotoğraf alınamadı (" + camBase() + ")."); setDot("cam-dot", "Hata", "bad"); setDot("dot-1a", "Bağlı değil", "bad"); };
-            nextSnap();
-        }
-
-        $("cam-start").onclick = startStream;
-        $("cam-photo").onclick = photo;
-        $("cam-stop").onclick = stopCam;
-
-        // iPhone'da uygulama arka plana atılınca yayını kapat (pil ve kart için)
-        document.addEventListener("visibilitychange", function () {
-            if (document.hidden && camMode !== "off") stopCam();
-        });
+                if (!screen.classList.contains("live")) camMsg("Kamera kartından görüntü gelmiyor.<br>Kart 1A açık ve internete bağlı mı?");
+            }
+        }, 2000);
 
         // ---------- Alarm sesi ----------
-        // iPhone ve Android, ses çalmak için önce kullanıcının dokunmasını ister.
-        var lastBeep = 0;
         function beep() {
             if (!soundOn || !audioCtx || Date.now() - lastBeep < 5000) return;
             lastBeep = Date.now();
@@ -459,7 +412,7 @@
             o.frequency.value = 880; g.gain.value = 0.2;
             o.connect(g); g.connect(audioCtx.destination);
             o.start(); o.stop(audioCtx.currentTime + 0.4);
-            if (navigator.vibrate) navigator.vibrate(300);   // yalnız Android
+            if (navigator.vibrate) navigator.vibrate(300);
         }
         $("cfg-sound").onclick = function () {
             var AC = window.AudioContext || window.webkitAudioContext;
@@ -473,27 +426,22 @@
 
         // ---------- Ayarlar ----------
         $("cfg-save").onclick = function () {
-            cfg.sensor = clean($("cfg-sensor").value);
-            cfg.cam = clean($("cfg-cam").value);
-            localStorage.setItem("cfgSensor", cfg.sensor);
-            localStorage.setItem("cfgCam", cfg.cam);
-            failCount = 0;
-            $("cam-addr-text").textContent = "Kamera kartı adresi: " + camBase();
-            poll();
+            var v = $("cfg-id").value.trim();
+            deviceId = v || DEFAULT_ID;
+            localStorage.setItem("deviceId", deviceId);
+            lastSensor = 0;
+            if (!localMode) connectMqtt();
         };
 
         // ---------- Başlat ----------
-        if (fromInternet) $("notice").hidden = false;
-        $("cam-addr-text").textContent = "Kamera kartı adresi: " + camBase();
-        poll();
-        setInterval(poll, POLL_MS);
+        render(demoData(), true);
+        setStatus("Demo modu — kartlar bekleniyor", "demo");
+        if (localMode) { pollLocal(); setInterval(pollLocal, 2000); }
+        else connectMqtt();
 
-        // Service worker yalnızca https'te çalışır (GitHub Pages). Karttan (http) açıldığında atlanır.
         if ("serviceWorker" in navigator && window.isSecureContext) {
             window.addEventListener("load", function () {
-                navigator.serviceWorker.register("./sw.js").catch(function (e) {
-                    console.log("Servis çalışanı başlatılamadı:", e);
-                });
+                navigator.serviceWorker.register("./sw.js").catch(function () { });
             });
         }
     })();

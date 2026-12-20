@@ -1,29 +1,28 @@
 /*
  * SIĞINAK 360 — Sensör Kartı (Deneyap Kart v2)
  * ---------------------------------------------
- * Görevleri:
- *   1) "Siginak360" adında bir Wi-Fi ağı açar (internet gerekmez).
- *   2) Telefonlara uygulama arayüzünü sunar:  http://192.168.4.1
- *   3) Sensörleri okur ve  /api/sensors  adresinden JSON olarak verir.
- *   Kamera kartı (Deneyap Kart 1A) bu ağa 192.168.4.2 adresiyle bağlanır.
+ * Evin/okulun Wi-Fi ağına bağlanır, sensörleri okur ve 2 saniyede bir
+ * internetteki MQTT sunucusuna gönderir. Uygulama (berbatto.github.io/Siginak360)
+ * bu verileri canlı gösterir.
  *
- * Gerekli kütüphane (Arduino IDE > Kütüphane Yöneticisi):
- *   - "DHT sensor library" (Adafruit)  + istediği "Adafruit Unified Sensor"
- * Kart seçimi: Araçlar > Kart > Deneyap Mikrodenetleyiciler > (kullandığınız Deneyap kart)
- *
- * Arayüz dosyaları (index.html vb.) web_ui.h içine gömülüdür. index.html'i değiştirirseniz
- * proje klasöründe:  python tools/web_ui_olustur.py  komutunu çalıştırıp kartı tekrar yükleyin.
+ * Gerekli kütüphaneler (Arduino IDE > Kütüphane Yöneticisi):
+ *   - "DHT sensor library" (Adafruit)
+ *   - "PubSubClient" (Nick O'Leary)
+ * Kart seçimi: Araçlar > Kart > Deneyap Mikrodenetleyiciler > Deneyap Kart v2
  */
 
 #include <WiFi.h>
 #include <WebServer.h>
+#include <PubSubClient.h>
 #include <DHT.h>
 #include "web_ui.h"
 
 // ================== AYARLAR ==================
-const char* AP_SSID     = "Siginak360";
-const char* AP_PASSWORD = "siginak360";        // en az 8 karakter
-const char* CAMERA_URL  = "http://192.168.4.2"; // Kamera kartının (1A) adresi
+const char* WIFI_SSID     = "WIFI_ADI";        // <-- Wi-Fi ağınızın adı
+const char* WIFI_PASSWORD = "WIFI_SIFRESI";    // <-- Wi-Fi şifreniz
+const char* CIHAZ_KODU    = "xkm3papn";        // uygulama ve kamera kartı ile aynı olmalı
+const char* MQTT_SERVER   = "broker.hivemq.com";
+const int   MQTT_PORT     = 1883;
 
 // ---- Pin bağlantıları (kendi devrenize göre değiştirin) ----
 // Deneyap kartlarda D0..D15 / A0..A5 isimleri kartın üzerindeki yazılarla aynıdır.
@@ -41,6 +40,9 @@ const unsigned long GAS_WARMUP_MS = 60000; // MQ sensörü ısınma süresi (ilk
 // ============================================
 
 WebServer server(80);
+WiFiClient net;
+PubSubClient mqtt(net);
+String topicSensors;
 DHT dht(PIN_DHT, DHT_TYPE);
 
 float lastTemp = NAN, lastHum = NAN;
@@ -68,7 +70,7 @@ String jsonNum(float v, int digits) {
   return String(v, digits);
 }
 
-void handleSensors() {
+String buildJson() {
   // DHT11 en fazla 1 sn'de bir okunabilir
   if (millis() - lastDhtRead > 2000 || lastDhtRead == 0) {
     float t = dht.readTemperature();
@@ -94,11 +96,14 @@ void handleSensors() {
   j += ",\"rain\":{\"raw\":" + String(rainRaw) + ",\"percent\":" + String(rainPct) + ",\"wet\":" + (wet ? "true" : "false") + "}";
   j += ",\"gas\":{\"raw\":"  + String(gasRaw)  + ",\"percent\":" + String(gasPct)  + ",\"alarm\":" + (gasAlarm ? "true" : "false") + "}";
   j += ",\"distance\":" + jsonNum(dist, 1);
-  j += ",\"clients\":"  + String(WiFi.softAPgetStationNum());
+  j += ",\"rssi\":"     + String(WiFi.RSSI());
   j += ",\"uptime\":"   + String(millis() / 1000);
-  j += ",\"camera\":\"" + String(CAMERA_URL) + "\"";
   j += "}";
+  return j;
+}
 
+void handleSensors() {
+  String j = buildJson();
   server.sendHeader("Access-Control-Allow-Origin", "*");
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json", j);
@@ -122,6 +127,27 @@ void handleNotFound() {
   server.send(302, "text/plain", "");
 }
 
+void connectWiFi() {
+  if (WiFi.status() == WL_CONNECTED) return;
+  Serial.printf("'%s' agina baglaniliyor", WIFI_SSID);
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  unsigned long start = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - start < 15000) { delay(500); Serial.print("."); }
+  Serial.println();
+  if (WiFi.status() == WL_CONNECTED) {
+    Serial.print("Wi-Fi baglandi. Yerel adres: http://"); Serial.println(WiFi.localIP());
+  } else {
+    Serial.println("Wi-Fi baglanamadi. Ad/sifreyi kontrol edin.");
+  }
+}
+
+void connectMqtt() {
+  if (mqtt.connected() || WiFi.status() != WL_CONNECTED) return;
+  String id = String("siginak_v2_") + String((uint32_t)ESP.getEfuseMac(), HEX);
+  if (mqtt.connect(id.c_str())) Serial.println("MQTT sunucusuna baglandi.");
+  else Serial.printf("MQTT baglanamadi (kod %d)\n", mqtt.state());
+}
+
 void setup() {
   Serial.begin(115200);
   pinMode(PIN_US_TRIG, OUTPUT);
@@ -129,11 +155,12 @@ void setup() {
   analogReadResolution(12);
   dht.begin();
 
-  WiFi.mode(WIFI_AP);
-  WiFi.softAPConfig(IPAddress(192, 168, 4, 1), IPAddress(192, 168, 4, 1), IPAddress(255, 255, 255, 0));
-  WiFi.softAP(AP_SSID, AP_PASSWORD);
-  Serial.print("Wi-Fi agi acildi: "); Serial.println(AP_SSID);
-  Serial.print("Arayuz adresi: http://"); Serial.println(WiFi.softAPIP());
+  topicSensors = String("siginak360/") + CIHAZ_KODU + "/sensors";
+  WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(true);
+  connectWiFi();
+  mqtt.setServer(MQTT_SERVER, MQTT_PORT);
+  mqtt.setBufferSize(512);
 
   server.on("/api/sensors", HTTP_GET, handleSensors);
   server.onNotFound(handleNotFound);
@@ -141,6 +168,18 @@ void setup() {
 }
 
 void loop() {
+  static unsigned long lastSend = 0, lastTry = 0;
+  if (millis() - lastTry > 5000 && (WiFi.status() != WL_CONNECTED || !mqtt.connected())) {
+    lastTry = millis();
+    connectWiFi();
+    connectMqtt();
+  }
+  mqtt.loop();
   server.handleClient();
+
+  if (millis() - lastSend > 2000) {
+    lastSend = millis();
+    if (mqtt.connected()) mqtt.publish(topicSensors.c_str(), buildJson().c_str());
+  }
   delay(2);
 }

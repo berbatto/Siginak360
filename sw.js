@@ -1,4 +1,4 @@
-const CACHE_NAME = "siginak360-v3";
+const CACHE_NAME = "siginak360-v4";
 
 const FILES_TO_CACHE = [
     "./",

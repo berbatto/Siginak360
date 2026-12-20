@@ -1,32 +1,37 @@
 /*
  * SIĞINAK 360 — Kamera Kartı (Deneyap Kart 1A)
  * --------------------------------------------
- * Sensör kartının (Deneyap Kart v2) açtığı "Siginak360" Wi-Fi ağına bağlanır
- * ve sabit 192.168.4.2 adresinden görüntü yayınlar:
- *   http://192.168.4.2/capture      -> tek fotoğraf (JPEG)
- *   http://192.168.4.2:81/stream    -> canlı yayın (MJPEG)
- * Uygulama arayüzü bu adresleri otomatik kullanır; ayrıca bir şey yapmanız gerekmez.
+ * Wi-Fi ağına bağlanır. Uygulamada "Canlı Görüntü"ye basılınca kamera
+ * görüntülerini internetteki MQTT sunucusu üzerinden uygulamaya gönderir.
+ * Aynı ağdayken  http://<kartın IP'si>/capture  adresinden de fotoğraf alınabilir.
  *
+ * Gerekli kütüphane: "PubSubClient" (Nick O'Leary)
  * Kart seçimi: Araçlar > Kart > Deneyap Mikrodenetleyiciler > Deneyap Kart 1A
- * Deneyap Kart 1A'da PSRAM vardır; Araçlar > PSRAM: "Enabled" olmalıdır.
- * Önce SensorKarti_v2 açık olmalı (Wi-Fi ağını o açar).
+ * Araçlar > PSRAM: "Enabled" olmalıdır.
  */
 
 #include <WiFi.h>
 #include "esp_camera.h"
 #include "esp_http_server.h"
+#include <PubSubClient.h>
 
 // ================== AYARLAR ==================
-const char* WIFI_SSID     = "Siginak360";   // SensorKarti_v2 ile aynı olmalı
-const char* WIFI_PASSWORD = "siginak360";
-IPAddress LOCAL_IP(192, 168, 4, 2);          // SensorKarti_v2'deki CAMERA_URL ile aynı olmalı
-IPAddress GATEWAY(192, 168, 4, 1);
-IPAddress SUBNET(255, 255, 255, 0);
+const char* WIFI_SSID     = "WIFI_ADI";        // <-- Wi-Fi ağınızın adı
+const char* WIFI_PASSWORD = "WIFI_SIFRESI";    // <-- Wi-Fi şifreniz
+const char* CIHAZ_KODU    = "xkm3papn";        // uygulama ve sensör kartı ile aynı olmalı
+const char* MQTT_SERVER   = "broker.hivemq.com";
+const int   MQTT_PORT     = 1883;
+const unsigned long FRAME_MS = 250;            // görüntü aralığı (~4 kare/sn)
 // ============================================
 
 #ifndef CAMD2
 #error "Kamera pinleri bulunamadi. Araclar > Kart menusunden 'Deneyap Kart 1A' secin."
 #endif
+
+WiFiClient net;
+PubSubClient mqtt(net);
+String topicCamera, topicCmd;
+unsigned long camRequestedAt = 0;   // uygulama en son ne zaman "on" dedi
 
 httpd_handle_t mainHttpd = NULL;
 httpd_handle_t streamHttpd = NULL;
@@ -62,7 +67,7 @@ bool initCamera() {
   config.grab_mode    = CAMERA_GRAB_LATEST;
 
   if (psramFound()) {
-    config.frame_size   = FRAMESIZE_VGA;   // 640x480 — telefonda akıcı yayın için iyi denge
+    config.frame_size   = FRAMESIZE_QVGA;  // 320x240 — internet üzerinden akıcı olsun diye
     config.jpeg_quality = 12;              // 10-63 (düşük = daha kaliteli)
     config.fb_count     = 2;
     config.fb_location  = CAMERA_FB_IN_PSRAM;
@@ -152,10 +157,42 @@ void connectWiFi() {
   }
   Serial.println();
   if (WiFi.status() == WL_CONNECTED) {
-    Serial.print("Baglandi. Kamera adresi: http://"); Serial.println(WiFi.localIP());
+    Serial.print("Baglandi. Yerel adres: http://"); Serial.println(WiFi.localIP());
   } else {
-    Serial.println("Baglanamadi. SensorKarti_v2 acik mi? Tekrar denenecek.");
+    Serial.println("Baglanamadi. Wi-Fi adi/sifresini kontrol edin. Tekrar denenecek.");
   }
+}
+
+void onMqttMessage(char* topic, byte* payload, unsigned int len) {
+  if (len >= 2 && payload[0] == 'o' && payload[1] == 'n') camRequestedAt = millis();
+  else camRequestedAt = 0;   // "off"
+}
+
+void connectMqtt() {
+  if (mqtt.connected() || WiFi.status() != WL_CONNECTED) return;
+  String id = String("siginak_1a_") + String((uint32_t)ESP.getEfuseMac(), HEX);
+  if (mqtt.connect(id.c_str())) {
+    mqtt.subscribe(topicCmd.c_str());
+    Serial.println("MQTT sunucusuna baglandi.");
+  } else {
+    Serial.printf("MQTT baglanamadi (kod %d)\n", mqtt.state());
+  }
+}
+
+void sendFrame() {
+  camera_fb_t* fb = esp_camera_fb_get();
+  if (!fb) return;
+  // Büyük veriyi parça parça gönder (tampon bellek sınırına takılmaz)
+  if (mqtt.beginPublish(topicCamera.c_str(), fb->len, false)) {
+    size_t sent = 0;
+    while (sent < fb->len) {
+      size_t n = min((size_t)1024, fb->len - sent);
+      mqtt.write(fb->buf + sent, n);
+      sent += n;
+    }
+    mqtt.endPublish();
+  }
+  esp_camera_fb_return(fb);
 }
 
 void setup() {
@@ -166,23 +203,33 @@ void setup() {
     ESP.restart();
   }
 
+  topicCamera = String("siginak360/") + CIHAZ_KODU + "/camera";
+  topicCmd    = topicCamera + "/cmd";
+
   WiFi.mode(WIFI_STA);
-  WiFi.setSleep(false);              // yayın takılmasın diye Wi-Fi uyku modu kapalı
-  WiFi.config(LOCAL_IP, GATEWAY, SUBNET);
+  WiFi.setSleep(false);              // görüntü takılmasın diye Wi-Fi uyku modu kapalı
   WiFi.setAutoReconnect(true);
   connectWiFi();
+  mqtt.setServer(MQTT_SERVER, MQTT_PORT);
+  mqtt.setCallback(onMqttMessage);
+  mqtt.setKeepAlive(30);
   startServers();
 }
 
 void loop() {
-  // Sensör kartı kapanıp açılırsa ağa yeniden bağlan
-  static unsigned long lastCheck = 0;
-  if (millis() - lastCheck > 10000) {
-    lastCheck = millis();
-    if (WiFi.status() != WL_CONNECTED) {
-      WiFi.disconnect();
-      connectWiFi();
-    }
+  static unsigned long lastTry = 0, lastFrame = 0;
+  if (millis() - lastTry > 5000 && (WiFi.status() != WL_CONNECTED || !mqtt.connected())) {
+    lastTry = millis();
+    if (WiFi.status() != WL_CONNECTED) connectWiFi();
+    connectMqtt();
   }
-  delay(100);
+  mqtt.loop();
+
+  // Uygulama son 20 sn içinde "on" dediyse görüntü gönder
+  bool wanted = camRequestedAt && millis() - camRequestedAt < 20000;
+  if (wanted && mqtt.connected() && millis() - lastFrame > FRAME_MS) {
+    lastFrame = millis();
+    sendFrame();
+  }
+  delay(5);
 }
