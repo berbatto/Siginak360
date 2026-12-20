@@ -1,159 +1,119 @@
-
 <!DOCTYPE html>
 <html lang="tr">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#101b30">
     <title>Sığınak 360</title>
+
+    <!-- Android / Chrome -->
     <link rel="manifest" href="./manifest.json">
+    <meta name="mobile-web-app-capable" content="yes">
+
+    <!-- iPhone / iPad (Safari > Paylaş > Ana Ekrana Ekle) -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Sığınak 360">
+    <link rel="apple-touch-icon" href="./icon-192.png">
+    <link rel="icon" type="image/png" href="./icon-192.png">
+
     <style>
-        * {
-            box-sizing: border-box;
-            margin: 0;
-            padding: 0;
-        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
 
         body {
-            font-family: Arial, sans-serif;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
             background: #101b30;
             color: white;
-            padding: 20px;
+            /* iPhone çentik / ana ekran çubuğu için güvenli alan */
+            padding: calc(20px + env(safe-area-inset-top)) calc(20px + env(safe-area-inset-right))
+                     calc(20px + env(safe-area-inset-bottom)) calc(20px + env(safe-area-inset-left));
+            -webkit-text-size-adjust: 100%;
         }
 
         header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 25px;
-            flex-wrap: wrap;
-            gap: 12px;
+            display: flex; justify-content: space-between; align-items: center;
+            margin-bottom: 20px; flex-wrap: wrap; gap: 12px;
         }
-
-        h1 {
-            color: #36d6c5;
-            font-size: 27px;
-        }
-
-        header p {
-            color: #aab8cc;
-            margin-top: 5px;
-        }
+        h1 { color: #36d6c5; font-size: 27px; }
+        header p { color: #aab8cc; margin-top: 5px; }
 
         .status {
-            background: #174b3e;
-            color: #5df0b4;
-            padding: 10px 15px;
-            border-radius: 20px;
-            font-size: 13px;
+            padding: 10px 15px; border-radius: 20px; font-size: 13px;
+            background: #3a2f17; color: #f0c85d;
         }
+        .status.ok   { background: #174b3e; color: #5df0b4; }
+        .status.bad  { background: #4b1717; color: #ff8a8a; }
+        .status.demo { background: #2a2f4b; color: #a9b4ff; }
 
-        .welcome {
-            background: linear-gradient(120deg, #183e62, #155b68);
-            padding: 22px;
-            border-radius: 16px;
-            margin-bottom: 20px;
+        .notice {
+            background: #2a2f4b; border: 1px solid #4a5288; border-radius: 14px;
+            padding: 16px; margin-bottom: 18px; line-height: 1.55; color: #d6dbff; font-size: 14px;
         }
+        .notice b { color: white; }
+        .notice code { background: #101b30; padding: 2px 6px; border-radius: 6px; }
 
-        .welcome h2 {
-            margin-bottom: 10px;
+        .alarm {
+            display: none; background: #7a1d1d; border: 2px solid #ff5a5a; color: white;
+            border-radius: 14px; padding: 16px; margin-bottom: 18px; font-weight: bold; line-height: 1.5;
+            animation: pulse 1.2s infinite;
         }
+        .alarm.show { display: block; }
+        @keyframes pulse { 50% { border-color: #ffb3b3; } }
 
-        .welcome p {
-            color: #d4e8ef;
-            line-height: 1.6;
-        }
+        .section-title { margin: 25px 0 15px; font-size: 19px; }
 
-        .section-title {
-            margin: 25px 0 15px;
-            font-size: 19px;
-        }
-
-        .sensor-grid {
-            display: grid;
-            grid-template-columns: repeat(2, 1fr);
-            gap: 14px;
-        }
-
+        .sensor-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
         .sensor {
-            background: #1c2b43;
-            border: 1px solid #30445e;
-            border-radius: 14px;
-            padding: 18px;
+            background: #1c2b43; border: 1px solid #30445e; border-radius: 14px; padding: 18px;
+            transition: border-color .3s, background .3s;
         }
+        .sensor.warn { border-color: #ff5a5a; background: #3a1f2b; }
+        .sensor .icon { font-size: 27px; margin-bottom: 12px; }
+        .sensor h3 { color: #aab8cc; font-size: 14px; margin-bottom: 10px; }
+        .value { font-size: 25px; font-weight: bold; color: #36d6c5; }
+        .sensor.warn .value { color: #ff8a8a; }
+        .sub { color: #71839c; font-size: 12px; margin-top: 6px; }
 
-        .sensor .icon {
-            font-size: 27px;
-            margin-bottom: 12px;
-        }
+        .card { background: #1c2b43; padding: 18px; border-radius: 14px; margin-top: 14px; }
+        .card p { margin-top: 10px; color: #aab8cc; line-height: 1.5; }
+        .card h3 { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 
-        .sensor h3 {
-            color: #aab8cc;
-            font-size: 14px;
-            margin-bottom: 10px;
-        }
-
-        .value {
-            font-size: 25px;
-            font-weight: bold;
-            color: #36d6c5;
-        }
-
-        .camera {
-            background: #1c2b43;
-            padding: 18px;
-            border-radius: 14px;
-            text-align: center;
-        }
-
+        .camera { text-align: center; }
         .camera-screen {
-            background: #091321;
-            min-height: 170px;
-            border-radius: 10px;
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            align-items: center;
-            color: #aab8cc;
-            gap: 12px;
-            margin-top: 12px;
+            background: #091321; min-height: 200px; border-radius: 10px; margin-top: 12px;
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            color: #aab8cc; gap: 12px; overflow: hidden; position: relative;
+        }
+        .camera-screen img { width: 100%; height: auto; display: none; }
+        .camera-screen.live img { display: block; }
+        .camera-screen.live .placeholder { display: none; }
+        .placeholder span { font-size: 45px; display: block; margin-bottom: 8px; }
+
+        .btn-row { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; justify-content: center; }
+        button {
+            background: #36d6c5; color: #101b30; border: 0; border-radius: 10px;
+            padding: 11px 16px; font-size: 15px; font-weight: bold; cursor: pointer;
+        }
+        button.secondary { background: #30445e; color: white; }
+
+        .dot { font-size: 12px; padding: 4px 10px; border-radius: 12px; background: #30445e; color: #aab8cc; font-weight: normal; }
+        .dot.ok { background: #174b3e; color: #5df0b4; }
+        .dot.bad { background: #4b1717; color: #ff8a8a; }
+
+        details.card summary { cursor: pointer; font-weight: bold; }
+        label { display: block; color: #aab8cc; font-size: 13px; margin: 14px 0 6px; }
+        input {
+            width: 100%; padding: 11px; border-radius: 10px; border: 1px solid #30445e;
+            background: #101b30; color: white; font-size: 16px; /* 16px: iPhone'da otomatik yakınlaştırmayı önler */
         }
 
-        .camera-screen span {
-            font-size: 45px;
-        }
-
-        .connection {
-            background: #1c2b43;
-            padding: 18px;
-            border-radius: 14px;
-            margin-top: 20px;
-        }
-
-        .connection p {
-            margin-top: 10px;
-            color: #aab8cc;
-        }
-
-        footer {
-            text-align: center;
-            color: #71839c;
-            margin-top: 35px;
-            font-size: 12px;
-        }
+        footer { text-align: center; color: #71839c; margin-top: 35px; font-size: 12px; }
 
         @media (max-width: 400px) {
-            body {
-                padding: 12px;
-            }
-
-            .sensor-grid {
-                gap: 9px;
-            }
-
-            .sensor {
-                padding: 13px;
-            }
+            body { padding: calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom)); }
+            .sensor-grid { gap: 9px; }
+            .sensor { padding: 13px; }
+            .value { font-size: 21px; }
         }
     </style>
 </head>
@@ -165,73 +125,107 @@
             <h1>🛡️ SIĞINAK 360</h1>
             <p>Akıllı Sığınak Kontrol Sistemi</p>
         </div>
-
-        <div class="status">● Tasarım hazır</div>
+        <div class="status" id="status">● Bağlanıyor…</div>
     </header>
 
-    <section class="welcome">
-        <h2>Sığınak Kontrol Paneli</h2>
-        <p>
-            Sığınağınızın sıcaklığını, nemini, gaz durumunu
-            ve kamera görüntüsünü tek bir yerden takip edin.
-        </p>
+    <!-- İnternetten (GitHub Pages) açıldığında gösterilir -->
+    <section class="notice" id="notice" hidden>
+        <b>Bu sayfa internetten açıldı.</b> Kartlara bağlanmak için:<br>
+        1) Telefonunuzu <b>Siginak360</b> Wi-Fi ağına bağlayın.<br>
+        2) Tarayıcıda <code>http://192.168.4.1</code> adresini açın.<br>
+        3) <b>iPhone:</b> Safari › Paylaş › <i>Ana Ekrana Ekle</i>.
+           <b>Android:</b> Chrome › ⋮ › <i>Ana ekrana ekle</i>.<br>
+        Şu an <b>demo verileri</b> gösteriliyor.
     </section>
 
-    <h2 class="section-title">📊 Sensör Verileri</h2>
+    <section class="alarm" id="alarm"></section>
+
+    <h2 class="section-title">📊 Sensör Verileri <span class="sub" id="updated"></span></h2>
 
     <section class="sensor-grid">
-
-        <div class="sensor">
+        <div class="sensor" id="s-temp">
             <div class="icon">🌡️</div>
             <h3>Sıcaklık</h3>
-            <div class="value">-- °C</div>
+            <div class="value" id="v-temp">-- °C</div>
         </div>
 
-        <div class="sensor">
+        <div class="sensor" id="s-hum">
             <div class="icon">💧</div>
             <h3>Nem</h3>
-            <div class="value">-- %</div>
+            <div class="value" id="v-hum">-- %</div>
         </div>
 
-        <div class="sensor">
+        <div class="sensor" id="s-gas">
             <div class="icon">☁️</div>
             <h3>Gaz Sensörü</h3>
-            <div class="value">Veri yok</div>
+            <div class="value" id="v-gas">Veri yok</div>
+            <div class="sub" id="d-gas"></div>
         </div>
 
-        <div class="sensor">
-            <div class="icon">📡</div>
-            <h3>Bluetooth</h3>
-            <div class="value">Bağlı değil</div>
+        <div class="sensor" id="s-rain">
+            <div class="icon">🌧️</div>
+            <h3>Yağmur</h3>
+            <div class="value" id="v-rain">Veri yok</div>
+            <div class="sub" id="d-rain"></div>
         </div>
 
+        <div class="sensor" id="s-dist">
+            <div class="icon">📏</div>
+            <h3>Mesafe</h3>
+            <div class="value" id="v-dist">-- cm</div>
+            <div class="sub" id="d-dist"></div>
+        </div>
+
+        <div class="sensor" id="s-link">
+            <div class="icon">📶</div>
+            <h3>Bağlı Cihaz</h3>
+            <div class="value" id="v-clients">--</div>
+            <div class="sub" id="d-uptime"></div>
+        </div>
     </section>
 
     <h2 class="section-title">📷 Sığınak Kamerası</h2>
 
-    <section class="camera">
-        <h3>Kamera Görüntüsü</h3>
-
-        <div class="camera-screen">
-            <span>📹</span>
-            <p>Kamera henüz bağlanmadı.</p>
+    <section class="card camera">
+        <h3>Kamera Görüntüsü <span class="dot" id="cam-dot">Kapalı</span></h3>
+        <div class="camera-screen" id="cam-screen">
+            <img id="cam-img" alt="Sığınak kamerası">
+            <div class="placeholder" id="cam-msg"><span>📹</span>Kamera başlatılmadı.</div>
+        </div>
+        <div class="btn-row">
+            <button id="cam-start">▶ Canlı Yayın</button>
+            <button id="cam-photo" class="secondary">📸 Fotoğraf</button>
+            <button id="cam-stop" class="secondary">■ Durdur</button>
         </div>
     </section>
 
-    <h2 class="section-title">🌍 Doğal Afet Bilgilendirme</h2>
+    <h2 class="section-title">🔌 Kartlar</h2>
 
-    <section class="connection">
-        <h3>Afet Bilgilendirme Sistemi</h3>
-        <p>
-            Deprem, sel ve meteorolojik uyarılar
-            sonraki aşamada eklenecektir.
-        </p>
+    <section class="card">
+        <h3>Deneyap Kart v2 — Sensörler <span class="dot" id="dot-v2">?</span></h3>
+        <p>Sıcaklık, nem, yağmur, mesafe ve gaz sensörleri. Wi-Fi ağını ve bu arayüzü bu kart sağlar.</p>
     </section>
 
-    <section class="connection">
-        <h3>📶 Deneyap Kart 1A</h3>
-        <p>Bluetooth bağlantısı henüz kurulmadı.</p>
-        <p>Gerçek sensör verileri bekleniyor.</p>
+    <section class="card">
+        <h3>Deneyap Kart 1A — Kamera <span class="dot" id="dot-1a">?</span></h3>
+        <p id="cam-addr-text">Kamera kartı adresi: --</p>
+    </section>
+
+    <details class="card">
+        <summary>⚙️ Ayarlar</summary>
+        <label for="cfg-sensor">Sensör kartı (v2) adresi — boş bırakılırsa bu sayfanın adresi kullanılır</label>
+        <input id="cfg-sensor" placeholder="http://192.168.4.1" inputmode="url" autocapitalize="off">
+        <label for="cfg-cam">Kamera kartı (1A) adresi — boş bırakılırsa v2 kartın bildirdiği adres kullanılır</label>
+        <input id="cfg-cam" placeholder="http://192.168.4.2" inputmode="url" autocapitalize="off">
+        <div class="btn-row">
+            <button id="cfg-save">Kaydet</button>
+            <button id="cfg-sound" class="secondary">🔔 Alarm sesini aç</button>
+        </div>
+    </details>
+
+    <section class="card">
+        <h3>🌍 Doğal Afet Bilgilendirme</h3>
+        <p>Deprem, sel ve meteorolojik uyarılar sonraki aşamada eklenecektir.</p>
     </section>
 
     <footer>
@@ -241,20 +235,269 @@
     </footer>
 
     <script>
-        if ("serviceWorker" in navigator) {
+    (function () {
+        "use strict";
+
+        var POLL_MS = 2000;           // sensör okuma aralığı
+        var DEFAULT_CAM = "http://192.168.4.2";
+        var $ = function (id) { return document.getElementById(id); };
+
+        // Sayfa internetten (https / GitHub Pages) açıldıysa kartlara doğrudan erişilemez:
+        // tarayıcılar https sayfadan http yerel adrese istek atmayı engeller. Bu durumda demo modu.
+        var fromInternet = location.protocol === "https:" || location.protocol === "file:";
+        var demo = fromInternet;
+
+        var cfg = {
+            sensor: localStorage.getItem("cfgSensor") || "",
+            cam: localStorage.getItem("cfgCam") || ""
+        };
+        $("cfg-sensor").value = cfg.sensor;
+        $("cfg-cam").value = cfg.cam;
+
+        var camFromBoard = "";
+        var failCount = 0;
+        var soundOn = false;
+        var audioCtx = null;
+
+        function clean(u) { return (u || "").trim().replace(/\/+$/, ""); }
+        function sensorBase() { return clean(cfg.sensor); }           // "" => aynı adres
+        function camBase() { return clean(cfg.cam) || camFromBoard || DEFAULT_CAM; }
+
+        function setStatus(text, cls) {
+            var el = $("status");
+            el.textContent = "● " + text;
+            el.className = "status " + (cls || "");
+        }
+        function setDot(id, text, cls) {
+            var el = $(id);
+            el.textContent = text;
+            el.className = "dot " + (cls || "");
+        }
+        function fmtUptime(s) {
+            var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+            return "Çalışma: " + (h ? h + " sa " : "") + m + " dk";
+        }
+
+        // ---------- Sensörler (Deneyap Kart v2) ----------
+
+        function demoData() {
+            var t = Date.now() / 1000;
+            return {
+                temperature: 22 + Math.sin(t / 30) * 2,
+                humidity: 50 + Math.sin(t / 45) * 8,
+                gas: { raw: 900, percent: 22 + Math.round(Math.sin(t / 20) * 5), alarm: false },
+                rain: { raw: 3800, percent: 7, wet: false },
+                distance: 120 + Math.sin(t / 10) * 30,
+                clients: 1, uptime: Math.round(t % 86400),
+                camera: DEFAULT_CAM
+            };
+        }
+
+        function render(d) {
+            var alarms = [];
+
+            // Sıcaklık / nem (DHT okunamazsa null gelir)
+            var tOk = typeof d.temperature === "number";
+            $("v-temp").textContent = tOk ? d.temperature.toFixed(1) + " °C" : "Hata";
+            var tWarn = tOk && (d.temperature > 35 || d.temperature < 5);
+            $("s-temp").classList.toggle("warn", tWarn);
+            if (tWarn) alarms.push("🌡️ Sıcaklık sınır dışı: " + d.temperature.toFixed(1) + " °C");
+
+            var hOk = typeof d.humidity === "number";
+            $("v-hum").textContent = hOk ? Math.round(d.humidity) + " %" : "Hata";
+            $("s-hum").classList.toggle("warn", hOk && d.humidity > 85);
+
+            // Gaz
+            if (d.gas) {
+                $("v-gas").textContent = d.gas.alarm ? "TEHLİKE" : "Normal";
+                $("d-gas").textContent = "Seviye: %" + d.gas.percent + " (ham " + d.gas.raw + ")";
+                $("s-gas").classList.toggle("warn", !!d.gas.alarm);
+                if (d.gas.alarm) alarms.push("☁️ Gaz / duman algılandı! Ortamı havalandırın.");
+            }
+
+            // Yağmur
+            if (d.rain) {
+                $("v-rain").textContent = d.rain.wet ? "Yağıyor" : "Kuru";
+                $("d-rain").textContent = "Islaklık: %" + d.rain.percent;
+                $("s-rain").classList.toggle("warn", !!d.rain.wet);
+                if (d.rain.wet) alarms.push("🌧️ Yağmur algılandı — su baskınına karşı dikkat.");
+            }
+
+            // Mesafe (HC-SR04, ölçüm yoksa null)
+            var dOk = typeof d.distance === "number";
+            $("v-dist").textContent = dOk ? Math.round(d.distance) + " cm" : "Ölçülemedi";
+            var near = dOk && d.distance < 30;
+            $("d-dist").textContent = near ? "Yakında bir cisim/kişi var" : (dOk ? "Alan boş" : "");
+            $("s-dist").classList.toggle("warn", near);
+            if (near) alarms.push("📏 Girişte hareket/yakınlık: " + Math.round(d.distance) + " cm");
+
+            $("v-clients").textContent = d.clients != null ? d.clients : "--";
+            $("d-uptime").textContent = d.uptime != null ? fmtUptime(d.uptime) : "";
+
+            if (d.camera) {
+                camFromBoard = clean(d.camera);
+                $("cam-addr-text").textContent = "Kamera kartı adresi: " + camBase();
+            }
+
+            var a = $("alarm");
+            a.innerHTML = alarms.map(function (x) { return "⚠️ " + x; }).join("<br>");
+            a.classList.toggle("show", alarms.length > 0);
+            if (alarms.length) beep();
+
+            $("updated").textContent = "· " + new Date().toLocaleTimeString("tr-TR");
+        }
+
+        function poll() {
+            if (demo) {
+                render(demoData());
+                setStatus("Demo modu", "demo");
+                setDot("dot-v2", "Demo", "");
+                return;
+            }
+            var ctrl = window.AbortController ? new AbortController() : null;
+            var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 3000);
+            fetch(sensorBase() + "/api/sensors", { cache: "no-store", signal: ctrl ? ctrl.signal : undefined })
+                .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+                .then(function (d) {
+                    failCount = 0;
+                    render(d);
+                    setStatus("Bağlı", "ok");
+                    setDot("dot-v2", "Bağlı", "ok");
+                })
+                .catch(function () {
+                    failCount++;
+                    if (failCount >= 2) {
+                        setStatus("Kart v2'ye ulaşılamıyor", "bad");
+                        setDot("dot-v2", "Bağlı değil", "bad");
+                    }
+                })
+                .then(function () { clearTimeout(timer); });
+        }
+
+        // ---------- Kamera (Deneyap Kart 1A) ----------
+        // Önce MJPEG canlı yayın (:81/stream) denenir; açılmazsa /capture ile fotoğraf yenileme moduna geçilir.
+
+        var img = $("cam-img"), screen = $("cam-screen");
+        var camMode = "off", snapTimer = null;
+
+        function camMsg(t) { $("cam-msg").innerHTML = "<span>📹</span>" + t; }
+
+        function camBaseNoPort() { return camBase().replace(/:\d+$/, ""); }
+
+        function stopCam() {
+            camMode = "off";
+            clearTimeout(snapTimer);
+            img.onload = img.onerror = null;
+            img.removeAttribute("src");   // yayını kapatır, kartı serbest bırakır
+            screen.classList.remove("live");
+            camMsg("Kamera durduruldu.");
+            setDot("cam-dot", "Kapalı", "");
+        }
+
+        function startStream() {
+            stopCam();
+            if (demo) { camMsg("Demo modunda kamera yok. Siginak360 ağına bağlanın."); return; }
+            camMode = "stream";
+            camMsg("Canlı yayın açılıyor…");
+            var gotFrame = false;
+            img.onload = function () {
+                if (!gotFrame) { gotFrame = true; screen.classList.add("live"); setDot("cam-dot", "Canlı", "ok"); setDot("dot-1a", "Bağlı", "ok"); }
+            };
+            img.onerror = function () { if (camMode === "stream") startSnapshots(); };
+            img.src = camBaseNoPort() + ":81/stream?t=" + Date.now();
+            // Bazı tarayıcılar MJPEG'de onload tetiklemez; 6 sn içinde görüntü yoksa fotoğraf moduna geç
+            setTimeout(function () {
+                if (camMode !== "stream" || gotFrame) return;
+                if (img.naturalWidth > 0) img.onload(); else startSnapshots();
+            }, 6000);
+        }
+
+        function startSnapshots() {
+            camMode = "snap";
+            img.onerror = function () {
+                screen.classList.remove("live");
+                camMsg("Kameraya ulaşılamıyor (" + camBase() + ").<br>Kart 1A açık ve Siginak360 ağına bağlı mı?");
+                setDot("cam-dot", "Hata", "bad");
+                setDot("dot-1a", "Bağlı değil", "bad");
+                if (camMode === "snap") snapTimer = setTimeout(nextSnap, 3000);
+            };
+            img.onload = function () {
+                screen.classList.add("live");
+                setDot("cam-dot", "Fotoğraf modu", "ok");
+                setDot("dot-1a", "Bağlı", "ok");
+                if (camMode === "snap") snapTimer = setTimeout(nextSnap, 400);
+            };
+            nextSnap();
+        }
+        function nextSnap() { img.src = camBaseNoPort() + "/capture?t=" + Date.now(); }
+
+        function photo() {
+            stopCam();
+            if (demo) { camMsg("Demo modunda kamera yok."); return; }
+            camMode = "photo";
+            img.onload = function () { screen.classList.add("live"); setDot("cam-dot", "Fotoğraf", "ok"); setDot("dot-1a", "Bağlı", "ok"); };
+            img.onerror = function () { camMsg("Fotoğraf alınamadı (" + camBase() + ")."); setDot("cam-dot", "Hata", "bad"); setDot("dot-1a", "Bağlı değil", "bad"); };
+            nextSnap();
+        }
+
+        $("cam-start").onclick = startStream;
+        $("cam-photo").onclick = photo;
+        $("cam-stop").onclick = stopCam;
+
+        // iPhone'da uygulama arka plana atılınca yayını kapat (pil ve kart için)
+        document.addEventListener("visibilitychange", function () {
+            if (document.hidden && camMode !== "off") stopCam();
+        });
+
+        // ---------- Alarm sesi ----------
+        // iPhone ve Android, ses çalmak için önce kullanıcının dokunmasını ister.
+        var lastBeep = 0;
+        function beep() {
+            if (!soundOn || !audioCtx || Date.now() - lastBeep < 5000) return;
+            lastBeep = Date.now();
+            var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+            o.frequency.value = 880; g.gain.value = 0.2;
+            o.connect(g); g.connect(audioCtx.destination);
+            o.start(); o.stop(audioCtx.currentTime + 0.4);
+            if (navigator.vibrate) navigator.vibrate(300);   // yalnız Android
+        }
+        $("cfg-sound").onclick = function () {
+            var AC = window.AudioContext || window.webkitAudioContext;
+            if (!AC) return;
+            audioCtx = audioCtx || new AC();
+            audioCtx.resume();
+            soundOn = !soundOn;
+            this.textContent = soundOn ? "🔕 Alarm sesini kapat" : "🔔 Alarm sesini aç";
+            if (soundOn) { lastBeep = 0; beep(); }
+        };
+
+        // ---------- Ayarlar ----------
+        $("cfg-save").onclick = function () {
+            cfg.sensor = clean($("cfg-sensor").value);
+            cfg.cam = clean($("cfg-cam").value);
+            localStorage.setItem("cfgSensor", cfg.sensor);
+            localStorage.setItem("cfgCam", cfg.cam);
+            failCount = 0;
+            $("cam-addr-text").textContent = "Kamera kartı adresi: " + camBase();
+            poll();
+        };
+
+        // ---------- Başlat ----------
+        if (fromInternet) $("notice").hidden = false;
+        $("cam-addr-text").textContent = "Kamera kartı adresi: " + camBase();
+        poll();
+        setInterval(poll, POLL_MS);
+
+        // Service worker yalnızca https'te çalışır (GitHub Pages). Karttan (http) açıldığında atlanır.
+        if ("serviceWorker" in navigator && window.isSecureContext) {
             window.addEventListener("load", function () {
-                navigator.serviceWorker
-                    .register("./sw.js")
-                    .then(function () {
-                        console.log("Sığınak 360 hazır!");
-                    })
-                    .catch(function (error) {
-                        console.log("Servis çalışanısı başlatılamadı:", error);
-                    });
+                navigator.serviceWorker.register("./sw.js").catch(function (e) {
+                    console.log("Servis çalışanı başlatılamadı:", e);
+                });
             });
         }
+    })();
     </script>
 
 </body>
-</html>   
-
+</html>
